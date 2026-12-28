@@ -1,69 +1,51 @@
-import Image from "next/image";
+import PriceTable from "@/components/PriceTable";
+import { getTopCoins } from "@/lib/markets";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const coins = await getTopCoins(10);
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <div className="space-y-6">
+      <section className="rounded-xl border border-zinc-800 bg-[#0d1620] p-6">
+        <h1 className="text-2xl md:text-3xl font-bold">
+          Learn crypto. Paper-trade it. <span className="text-emerald-400">Beat the leaderboard.</span>
+        </h1>
+        <p className="text-zinc-400 mt-2 max-w-2xl">
+          Live top-10 prices, exchange guides, beginner bot templates, and a paper-trading challenge
+          where strategy — not luck — wins bragging rights. Fake money only. No real exchange connections.
+        </p>
+        <div className="flex gap-3 mt-4 flex-wrap">
+          <a href="/paper" className="bg-emerald-500 text-[#04121c] font-bold px-4 py-2 rounded">Start paper trading →</a>
+          <a href="/learn" className="border border-zinc-700 px-4 py-2 rounded hover:border-sky-400">Read the bot lessons</a>
+          <a href="/signup" className="border border-zinc-700 px-4 py-2 rounded hover:border-sky-400">Join free</a>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </section>
+
+      <section>
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-lg font-bold">Top 10 coins — live</h2>
+          <span className="text-xs text-zinc-500">CoinGecko · refreshes every 30s · signed-in users get watchlists + alerts</span>
         </div>
-      </main>
+        <div className="rounded-xl border border-zinc-800 bg-[#0d1620] p-4 mt-2">
+          {coins.length ? <PriceTable initial={coins} /> : (
+            <p className="text-amber-400">Price feed is down right now — try again in a minute. No mock data is shown.</p>
+          )}
+        </div>
+      </section>
+
+      <section className="grid md:grid-cols-3 gap-4">
+        {[
+          ["📈 Paper challenges", "Pick a starting amount — $1k, $10k, $100k, or your own. Timed (24h / 7d) or infinite. Global or US leaderboard."],
+          ["🤖 Bot templates", "Deliberately incomplete teaching templates. They stop before the risky part so you have to learn each piece yourself."],
+          ["🏆 Quests & badges", "Finish onboarding quests, earn XP, and unlock digital badges. Top of the leaderboard earns the PixelTrader champion badge."],
+        ].map(([t, b]) => (
+          <div key={t} className="rounded-xl border border-zinc-800 bg-[#0d1620] p-5">
+            <h3 className="font-bold">{t}</h3>
+            <p className="text-sm text-zinc-400 mt-1">{b}</p>
+          </div>
+        ))}
+      </section>
     </div>
   );
 }

@@ -1,0 +1,72 @@
+"use client";
+import { useState } from "react";
+
+export default function PaperPanel({ coins }: { coins: { id: string; symbol: string; name: string; current_price: number }[] }) {
+  const [accountId, setAccountId] = useState<number | null>(null);
+  const [name, setName] = useState("My first challenge");
+  const [balance, setBalance] = useState("10000");
+  const [mode, setMode] = useState("24h");
+  const [scope, setScope] = useState("global");
+  const [msg, setMsg] = useState("");
+  const [coinId, setCoinId] = useState(coins[0]?.id ?? "");
+  const [amount, setAmount] = useState("100");
+
+  async function create() {
+    const r = await fetch("/api/paper/accounts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, startBalance: Number(balance), mode, scope }),
+    });
+    const d = await r.json();
+    if (!r.ok) return setMsg(d.error ?? "Failed to create account.");
+    setAccountId(d.id);
+    setMsg(`Account #${d.id} created — ${mode === "infinite" ? "infinite" : mode} · ${scope} · $${Number(balance).toLocaleString()} paper. Trade away!`);
+  }
+  async function trade(side: "buy" | "sell") {
+    if (!accountId) return setMsg("Create an account first.");
+    const r = await fetch("/api/paper/trade", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accountId, coinId, side, amountUsd: Number(amount) }),
+    });
+    const d = await r.json();
+    setMsg(r.ok ? `${side} $${amount} of ${coinId} @ $${d.price}` : (d.error ?? "Trade failed."));
+  }
+  return (
+    <div className="space-y-4">
+      {!accountId && (
+        <div className="rounded-xl border border-zinc-800 bg-[#0d1620] p-5 space-y-3">
+          <h2 className="font-bold">Set your starting amount</h2>
+          <div className="flex gap-2 flex-wrap">
+            {["1000", "10000", "50000", "100000"].map((v) => (
+              <button key={v} onClick={() => setBalance(v)} className={`px-3 py-1.5 rounded border ${balance === v ? "border-sky-400 text-sky-300" : "border-zinc-700"}`}>${Number(v).toLocaleString()}</button>
+            ))}
+            <input value={balance} onChange={(e) => setBalance(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 w-32" placeholder="Custom $" />
+          </div>
+          <div className="flex gap-4 flex-wrap text-sm">
+            <label>Challenge: <select value={mode} onChange={(e) => setMode(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-2 py-1">
+              <option value="24h">24 hours</option><option value="7d">7 days</option><option value="infinite">Infinite (sandbox)</option>
+            </select></label>
+            <label>Leaderboard: <select value={scope} onChange={(e) => setScope(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-2 py-1">
+              <option value="global">🌍 Global</option><option value="us">🇺🇸 US</option>
+            </select></label>
+          </div>
+          <p className="text-xs text-zinc-500">Timed challenges put you on the {scope} leaderboard — most % gained wins bragging rights. Infinite mode never expires and is not ranked.</p>
+          <button onClick={create} className="bg-emerald-500 text-[#04121c] font-bold px-4 py-2 rounded">Enter challenge</button>
+        </div>
+      )}
+      {accountId && (
+        <div className="rounded-xl border border-zinc-800 bg-[#0d1620] p-5 space-y-3">
+          <h2 className="font-bold">Trade — account #{accountId} <span className="text-zinc-500 text-sm">paper only</span></h2>
+          <div className="flex gap-3 flex-wrap items-end">
+            <label className="text-sm">Coin<br /><select value={coinId} onChange={(e) => setCoinId(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5">
+              {coins.map((c) => <option key={c.id} value={c.id}>{c.name} (${c.current_price.toLocaleString()})</option>)}
+            </select></label>
+            <label className="text-sm">Amount (USD)<br /><input value={amount} onChange={(e) => setAmount(e.target.value)} className="bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 w-28" /></label>
+            <button onClick={() => trade("buy")} className="bg-emerald-500 text-[#04121c] font-bold px-4 py-2 rounded">Buy</button>
+            <button onClick={() => trade("sell")} className="bg-rose-500 text-[#1c0408] font-bold px-4 py-2 rounded">Sell</button>
+          </div>
+        </div>
+      )}
+      {msg && <p className="text-sm text-sky-300">{msg}</p>}
+    </div>
+  );
+}
