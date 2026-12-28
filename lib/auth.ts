@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { cookies } from "next/headers";
+import { dbGet, dbRun } from "./db";
 
 export interface SessionUser {
   id: number;
@@ -57,15 +58,11 @@ export async function clearSessionCookie() {
   store.delete(SESSION_COOKIE);
 }
 
-export function awardXp(userId: number, amount: number, questId: string | null) {
-  // Lazy import avoids a cycle; only called from server handlers.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { getDb } = require("./db") as { getDb: typeof import("./db").getDb };
-  const db = getDb();
+export async function awardXp(userId: number, amount: number, questId: string | null) {
   if (questId) {
-    const done = db.prepare("SELECT 1 FROM quests_done WHERE user_id=? AND quest_id=?").get(userId, questId);
+    const done = await dbGet("SELECT 1 AS ok FROM quests_done WHERE user_id=? AND quest_id=?", [userId, questId]);
     if (done) return; // quest already completed — no double-dipping
-    db.prepare("INSERT OR IGNORE INTO quests_done(user_id, quest_id) VALUES (?,?)").run(userId, questId);
+    await dbRun("INSERT OR IGNORE INTO quests_done(user_id, quest_id) VALUES (?,?)", [userId, questId]);
   }
-  db.prepare("UPDATE users SET xp = xp + ? WHERE id = ?").run(amount, userId);
+  await dbRun("UPDATE users SET xp = xp + ? WHERE id = ?", [amount, userId]);
 }

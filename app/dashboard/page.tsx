@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
-import { getDb } from "@/lib/db";
+import { dbGet, dbAll } from "@/lib/db";
 import { getTopCoins } from "@/lib/markets";
 import PaperPanel from "@/components/PaperPanel";
 
@@ -17,14 +17,13 @@ const QUESTS = [
 export default async function Dashboard() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  const db = getDb();
-  const row = db.prepare("SELECT xp, badges FROM users WHERE id=?").get(user.id) as { xp: number; badges: string } | undefined;
-  const accounts = db.prepare("SELECT * FROM paper_accounts WHERE user_id=? ORDER BY created_at DESC").all(user.id) as {
+  const row = await dbGet<{ xp: number; badges: string }>("SELECT xp, badges FROM users WHERE id=?", [user.id]);
+  const accounts = await dbAll<{
     id: number; name: string; start_balance: number; cash: number; mode: string; scope: string; ends_at: string | null; status: string;
-  }[];
-  const done = new Set((db.prepare("SELECT quest_id FROM quests_done WHERE user_id=?").all(user.id) as { quest_id: string }[]).map((r) => r.quest_id));
+  }>("SELECT * FROM paper_accounts WHERE user_id=? ORDER BY created_at DESC", [user.id]);
+  const done = new Set((await dbAll<{ quest_id: string }>("SELECT quest_id FROM quests_done WHERE user_id=?", [user.id])).map((r) => r.quest_id));
   const coins = await getTopCoins(10);
-  const watchlist = db.prepare("SELECT coin_id FROM watchlist WHERE user_id=?").all(user.id) as { coin_id: string }[];
+  const watchlist = await dbAll<{ coin_id: string }>("SELECT coin_id FROM watchlist WHERE user_id=?", [user.id]);
 
   return (
     <div className="space-y-6">

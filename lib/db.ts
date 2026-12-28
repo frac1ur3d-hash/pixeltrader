@@ -1,74 +1,100 @@
-import Database from "better-sqlite3";
+import { createClient, type Client } from "@libsql/client";
 import fs from "node:fs";
-import path from "node:path";
 
-// Single SQLite file, server-side only. Schema is idempotent so every
-// deployment starts clean. Never expose this module to client components.
-const DB_PATH = path.join(process.cwd(), "data", "pixeltrader.db");
+// Hosted SQLite via Turso (libSQL) — same SQL as better-sqlite3, but works on
+// serverless platforms. Locally, TURSO_* are unset and we fall back to a
+// file: database so `npm run dev` needs no cloud account.
+let client: Client | null = null;
+let schemaReady = false;
 
-let db: Database.Database | null = null;
+function getDb(): Client {
+  if (client) return client;
+  const url = process.env.TURSO_DATABASE_URL;
+  if (!url) fs.mkdirSync(`${process.cwd()}/data`, { recursive: true }); // libsql won't create dirs
+  client = createClient({
+    url: url ?? `file:${process.cwd()}/data/pixeltrader.db`,
+    authToken: process.env.TURSO_AUTH_TOKEN,
+  });
+  return client;
+}
 
-export function getDb(): Database.Database {
-  if (db) return db;
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  db = new Database(DB_PATH);
-  db.pragma("journal_mode = WAL");
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      email TEXT UNIQUE NOT NULL,
-      name TEXT NOT NULL DEFAULT '',
-      password_hash TEXT,
-      provider TEXT NOT NULL DEFAULT 'email',
-      is_pro INTEGER NOT NULL DEFAULT 0,
-      xp INTEGER NOT NULL DEFAULT 0,
-      badges TEXT NOT NULL DEFAULT '[]',
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS paper_accounts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER REFERENCES users(id),
-      name TEXT NOT NULL,
-      start_balance REAL NOT NULL,
-      cash REAL NOT NULL,
-      mode TEXT NOT NULL DEFAULT 'infinite',   -- '24h' | '7d' | 'infinite'
-      scope TEXT NOT NULL DEFAULT 'global',   -- 'global' | 'us'
-      status TEXT NOT NULL DEFAULT 'active',
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      ends_at TEXT
-    );
-    CREATE TABLE IF NOT EXISTS paper_trades (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      account_id INTEGER NOT NULL REFERENCES paper_accounts(id),
-      symbol TEXT NOT NULL,
-      coin_id TEXT NOT NULL,
-      side TEXT NOT NULL, -- 'buy' | 'sell'
-      amount_usd REAL NOT NULL,
-      qty REAL NOT NULL,
-      price_usd REAL NOT NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS watchlist (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL REFERENCES users(id),
-      coin_id TEXT NOT NULL,
-      UNIQUE(user_id, coin_id)
-    );
-    CREATE TABLE IF NOT EXISTS alerts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL REFERENCES users(id),
-      coin_id TEXT NOT NULL,
-      condition TEXT NOT NULL, -- 'above' | 'below'
-      threshold REAL NOT NULL,
-      triggered INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS quests_done (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL REFERENCES users(id),
-      quest_id TEXT NOT NULL,
-      UNIQUE(user_id, quest_id)
-    );
-  `);
-  return db;
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  password_hash TEXT,
+  provider TEXT NOT NULL DEFAULT 'email',
+  is_pro INTEGER NOT NULL DEFAULT 0,
+  xp INTEGER NOT NULL DEFAULT 0,
+  badges TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS paper_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(id),
+  name TEXT NOT NULL,
+  start_balance REAL NOT NULL,
+  cash REAL NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'infinite',
+  scope TEXT NOT NULL DEFAULT 'global',
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  ends_at TEXT
+);
+CREATE TABLE IF NOT EXISTS paper_trades (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES paper_accounts(id),
+  symbol TEXT NOT NULL,
+  coin_id TEXT NOT NULL,
+  side TEXT NOT NULL,
+  amount_usd REAL NOT NULL,
+  qty REAL NOT NULL,
+  price_usd REAL NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS watchlist (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  coin_id TEXT NOT NULL,
+  UNIQUE(user_id, coin_id)
+);
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  coin_id TEXT NOT NULL,
+  condition TEXT NOT NULL,
+  threshold REAL NOT NULL,
+  triggered INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS quests_done (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  quest_id TEXT NOT NULL,
+  UNIQUE(user_id, quest_id)
+);`;
+
+export async function ensureSchema(): Promise<void> {
+  if (schemaReady) return;
+  await getDb().executeMultiple(SCHEMA);
+  schemaReady = true;
+}
+
+// Thin helpers over the async client. All callers must await these.
+export async function dbGet<T>(sql: string, args: unknown[] = []): Promise<T | undefined> {
+  await ensureSchema();
+  const r = await getDb().execute({ sql, args: args as never[] });
+  return r.rows[0] as T | undefined;
+}
+export async function dbAll<T>(sql: string, args: unknown[] = []): Promise<T[]> {
+  await ensureSchema();
+  const r = await getDb().execute({ sql, args: args as never[] });
+  return r.rows as unknown as T[];
+}
+export async function dbRun(sql: string, args: unknown[] = []): Promise<{ lastInsertRowid: number }> {
+  await ensureSchema();
+  const r = await getDb().execute({ sql, args: args as never[] });
+  // libsql returns BigInt rowids; coerce so callers can put ids in JWTs/JSON.
+  return { lastInsertRowid: Number(r.lastInsertRowid ?? 0) };
 }

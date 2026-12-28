@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 import { signSession, setSessionCookie } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -28,13 +28,12 @@ export async function GET(req: Request) {
     headers: { Authorization: `Bearer ${tokens.access_token}` },
   })).json();
 
-  const db = getDb();
-  let user = db.prepare("SELECT * FROM users WHERE email=?").get(String(me.email).toLowerCase()) as
-    | { id: number; email: string; name: string; is_pro: number }
-    | undefined;
+  let user = await dbGet<{ id: number; email: string; name: string; is_pro: number }>(
+    "SELECT * FROM users WHERE email=?", [String(me.email).toLowerCase()]
+  );
   if (!user) {
-    const r = db.prepare("INSERT INTO users(email, name, provider) VALUES (?,?, 'google')").run(me.email.toLowerCase(), me.name ?? "");
-    user = { id: r.lastInsertRowid as number, email: me.email.toLowerCase(), name: me.name ?? "", is_pro: 0 };
+    const r = await dbRun("INSERT INTO users(email, name, provider) VALUES (?,?, 'google')", [me.email.toLowerCase(), me.name ?? ""]);
+    user = { id: Number(r.lastInsertRowid), email: me.email.toLowerCase(), name: me.name ?? "", is_pro: 0 };
   }
   const token = signSession({ id: user.id, email: user.email, name: user.name, is_pro: !!user.is_pro });
   await setSessionCookie(token);

@@ -1,16 +1,14 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { dbGet } from "@/lib/db";
 import { verifyPassword, signSession, setSessionCookie } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   const { email, password } = await req.json().catch(() => ({}));
-  const user = getDb()
-    .prepare("SELECT * FROM users WHERE email=?")
-    .get((email ?? "").toLowerCase()) as
-    | { id: number; email: string; name: string; password_hash: string | null; is_pro: number }
-    | undefined;
+  const user = await dbGet<{ id: number; email: string; name: string; password_hash: string | null; is_pro: number }>(
+    "SELECT * FROM users WHERE email=?", [(email ?? "").toLowerCase()]
+  );
   if (!user || !user.password_hash || !verifyPassword(password ?? "", user.password_hash)) {
     return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
   }

@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { dbRun } from "@/lib/db";
 import { getSessionUser, awardXp } from "@/lib/auth";
-import { getTopCoins } from "@/lib/markets";
 
 export const dynamic = "force-dynamic";
 
@@ -18,9 +17,10 @@ export async function POST(req: Request) {
   const m = ["24h", "7d", "infinite"].includes(mode) ? mode : "infinite";
   const ends = m === "24h" ? new Date(Date.now() + 86400e3).toISOString()
     : m === "7d" ? new Date(Date.now() + 7 * 86400e3).toISOString() : null;
-  const r = getDb()
-    .prepare("INSERT INTO paper_accounts(user_id, name, start_balance, cash, mode, scope, ends_at) VALUES (?,?,?,?,?,?,?)")
-    .run(user.id, name || `${m} challenge`, bal, bal, m, scope === "us" ? "us" : "global", ends);
-  awardXp(user.id, 50, "first-account");
+  const r = await dbRun(
+    "INSERT INTO paper_accounts(user_id, name, start_balance, cash, mode, scope, ends_at) VALUES (?,?,?,?,?,?,?)",
+    [user.id, name || `${m} challenge`, bal, bal, m, scope === "us" ? "us" : "global", ends]
+  );
+  await awardXp(user.id, 50, "first-account");
   return NextResponse.json({ id: r.lastInsertRowid, startBalance: bal, mode: m, ends_at: ends });
 }
