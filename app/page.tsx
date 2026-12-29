@@ -1,4 +1,5 @@
 import PriceTable from "@/components/PriceTable";
+import LiveTrackerLoader from "@/components/LiveTrackerLoader";
 import { getTopCoins } from "@/lib/markets";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,12 @@ export default async function Home() {
             <p className="text-amber-400">Price feed is down right now — try again in a minute. No mock data is shown.</p>
           )}
         </div>
+      </section>
+
+      <section>
+        <h2 className="text-lg font-bold">Live across exchanges — every venue, one frame per coin</h2>
+        <p className="text-xs text-zinc-500 mt-1">Keyless public tickers from Coinbase, Kraken, Binance US, Bitstamp, and Gemini. Auto-refreshes — watch the best bid/ask and the cross-exchange spread move.</p>
+        <LiveTrackerLoader />
       </section>
 
       <section className="grid md:grid-cols-3 gap-4">

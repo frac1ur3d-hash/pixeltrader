@@ -74,6 +74,21 @@ CREATE TABLE IF NOT EXISTS quests_done (
   user_id INTEGER NOT NULL REFERENCES users(id),
   quest_id TEXT NOT NULL,
   UNIQUE(user_id, quest_id)
+);
+CREATE TABLE IF NOT EXISTS strategies (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  config TEXT NOT NULL,
+  running INTEGER NOT NULL DEFAULT 0,
+  account_id INTEGER,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS bot_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  strategy_id TEXT NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );`;
 
 export async function ensureSchema(): Promise<void> {
@@ -82,7 +97,10 @@ export async function ensureSchema(): Promise<void> {
   // Migrations for existing deployments: add columns that didn't exist
   // when the table was first created. Idempotent — errors are ignored.
   const db = getDb();
-  for (const sql of ["ALTER TABLE users ADD COLUMN wallet_address TEXT"]) {
+  for (const sql of [
+    "ALTER TABLE users ADD COLUMN wallet_address TEXT",
+    "ALTER TABLE strategies ADD COLUMN account_id INTEGER",
+  ]) {
     try { await db.execute(sql); } catch { /* already exists */ }
   }
   schemaReady = true;
