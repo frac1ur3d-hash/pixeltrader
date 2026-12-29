@@ -47,3 +47,6 @@ data/
 
 .vercel
 .env*
+
+# Workflow file is created via GitHub API (token lacks workflow scope locally)
+.github/
