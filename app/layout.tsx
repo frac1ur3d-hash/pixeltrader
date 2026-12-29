@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getSessionUser } from "@/lib/auth";
+import StrategyDockMount from "@/components/StrategyDockMount";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -58,6 +59,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </header>
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 py-6">{children}</main>
+        {user && <StrategyDockMount />}
         <footer className="border-t border-zinc-800 bg-[#0a0f14] px-4 py-4 text-xs text-zinc-500">
           <div className="max-w-7xl mx-auto space-y-1">
             <p className="font-bold text-zinc-400">⚠ EDUCATIONAL ONLY — NOT FINANCIAL ADVICE.</p>
