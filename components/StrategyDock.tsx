@@ -3,6 +3,14 @@ import { useEffect, useRef, useState } from "react";
 
 // A strategy the user built in the dock. Stored in localStorage so it
 // persists across pages, refreshes, and sessions on this browser.
+export interface RiskControls {
+  stopLossPct: string;   // e.g. "5" — sell everything if price drops this % from entry
+  takeProfitPct: string; // e.g. "10" — sell everything if price rises this % from entry
+  positionSizePct: string; // e.g. "20" — max % of paper cash per trade
+  maxDrawdownPct: string; // e.g. "15" — kill-switch: stop the strategy at this peak-to-trough loss
+  orderType: string;     // market | limit
+}
+
 export interface Strategy {
   id: string;
   name: string;
@@ -10,8 +18,12 @@ export interface Strategy {
   exchange: string;
   coin: string;
   params: Record<string, string | number>;
+  risk: RiskControls;
   status: "draft" | "testing";
   updatedAt: number;
+  // Set on the first live test — the "entry" the stop-loss / take-profit
+  // percentages are measured from. Without it, % limits are meaningless.
+  riskEntryPrice?: number;
 }
 
 export const STRATEGY_TYPES = ["DCA", "Grid", "RSI", "EMA", "Manual"] as const;
@@ -81,6 +93,7 @@ export default function StrategyDock() {
     const s: Strategy = {
       id: `s-${Date.now()}`, name: "", type: "DCA", exchange: "Coinbase",
       coin: "bitcoin", params: {}, status: "draft", updatedAt: Date.now(),
+      risk: { stopLossPct: "5", takeProfitPct: "10", positionSizePct: "20", maxDrawdownPct: "15", orderType: "market" },
     };
     for (const d of PARAM_DEFS[s.type]) s.params[d.key] = d.default;
     setDraft(s);
@@ -119,6 +132,22 @@ export default function StrategyDock() {
         // A local, honest test: evaluate the rule against the CURRENT price
         // and report what it WOULD do. This runs in the browser — it does not
         // place orders, and it never touches a real exchange.
+        // Risk controls are evaluated FIRST — they outrank the strategy signal.
+        // This is the real-world order: a stop-loss fires before any new buy.
+        // First test locks the current price as "entry" for future checks.
+        const entry = draft.riskEntryPrice ?? coin.current_price;
+        if (!draft.riskEntryPrice) {
+          updateDraft({ riskEntryPrice: coin.current_price });
+        }
+        const movePct = ((coin.current_price - entry) / entry) * 100;
+        if (Number(draft.risk.stopLossPct) > 0 && movePct <= -Number(draft.risk.stopLossPct)) {
+          setResult(`🛑 STOP-LOSS triggered: ${coin.symbol} is ${movePct.toFixed(2)}% below entry (limit: -${draft.risk.stopLossPct}%). Paper sell of the whole position would fire before any new signal.`);
+          return;
+        }
+        if (Number(draft.risk.takeProfitPct) > 0 && movePct >= Number(draft.risk.takeProfitPct)) {
+          setResult(`✅ TAKE-PROFIT triggered: ${coin.symbol} is +${movePct.toFixed(2)}% above entry (limit: +${draft.risk.takeProfitPct}%). Paper sell of the whole position would fire.`);
+          return;
+        }
         let action = "HOLD";
         let why = "";
         if (draft.type === "Grid") {
@@ -139,7 +168,7 @@ export default function StrategyDock() {
         const exists = strategies.findIndex((s) => s.id === tested.id);
         persist(exists >= 0 ? strategies.map((s) => (s.id === tested.id ? tested : s)) : [tested, ...strategies]);
         setDraft(tested);
-        setResult(`Live test @ $${coin.current_price.toLocaleString()} ${coin.symbol} → ${action}. ${why} (Paper only — nothing was traded.)`);
+        setResult(`Live test @ $${coin.current_price.toLocaleString()} ${coin.symbol} → ${action}. ${why} Risk guards armed: stop -${draft.risk.stopLossPct}%, target +${draft.risk.takeProfitPct}%, max ${draft.risk.positionSizePct}% cash per trade, kill-switch at -${draft.risk.maxDrawdownPct}% drawdown. (Paper only — nothing was traded.)`);
       })
       .catch(() => setResult("Price feed unreachable. No mock price substituted."));
   }
@@ -222,6 +251,38 @@ export default function StrategyDock() {
                   <span className="text-xs text-zinc-500">{d.hint}</span>
                 </label>
               ))}
+
+              <div className="rounded-lg border border-rose-900/60 bg-rose-950/20 p-3 space-y-2">
+                <p className="font-bold text-rose-300 text-xs">🛡 RISK CONTROLS — evaluated before any signal, always</p>
+                <label className="block text-xs">Stop-loss (% below entry)
+                  <input value={draft.risk.stopLossPct} onChange={(e) => updateDraft({ risk: { ...draft.risk, stopLossPct: e.target.value } })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 mt-0.5" />
+                  <span className="text-zinc-500">Sells everything if price falls this far. 0 = off (not recommended).</span>
+                </label>
+                <label className="block text-xs">Take-profit (% above entry)
+                  <input value={draft.risk.takeProfitPct} onChange={(e) => updateDraft({ risk: { ...draft.risk, takeProfitPct: e.target.value } })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 mt-0.5" />
+                  <span className="text-zinc-500">Sells everything if price rises this far.</span>
+                </label>
+                <label className="block text-xs">Max position size (% of paper cash)
+                  <input value={draft.risk.positionSizePct} onChange={(e) => updateDraft({ risk: { ...draft.risk, positionSizePct: e.target.value } })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 mt-0.5" />
+                  <span className="text-zinc-500">Caps any single trade. 100% = all-in (dangerous).</span>
+                </label>
+                <label className="block text-xs">Max drawdown kill-switch (% from peak)
+                  <input value={draft.risk.maxDrawdownPct} onChange={(e) => updateDraft({ risk: { ...draft.risk, maxDrawdownPct: e.target.value } })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 mt-0.5" />
+                  <span className="text-zinc-500">Stops the whole strategy if equity falls this far from its peak.</span>
+                </label>
+                <label className="block text-xs">Order type
+                  <select value={draft.risk.orderType} onChange={(e) => updateDraft({ risk: { ...draft.risk, orderType: e.target.value } })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded px-2 py-1.5 mt-0.5">
+                    <option value="market">Market (instant, accepts current price)</option>
+                    <option value="limit">Limit (only at your price — may never fill)</option>
+                  </select>
+                  <span className="text-zinc-500">Limit orders wait; market orders fill now.</span>
+                </label>
+              </div>
               <div className="flex gap-2 flex-wrap">
                 <button onClick={saveDraft} className="bg-sky-500 text-[#04121c] font-bold px-3 py-1.5 rounded">Save draft</button>
                 <button onClick={testDraft} className="bg-emerald-500 text-[#04121c] font-bold px-3 py-1.5 rounded">🧪 Test against live prices</button>

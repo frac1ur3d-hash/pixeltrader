@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
   is_pro INTEGER NOT NULL DEFAULT 0,
   xp INTEGER NOT NULL DEFAULT 0,
   badges TEXT NOT NULL DEFAULT '[]',
+  wallet_address TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS paper_accounts (
@@ -78,6 +79,12 @@ CREATE TABLE IF NOT EXISTS quests_done (
 export async function ensureSchema(): Promise<void> {
   if (schemaReady) return;
   await getDb().executeMultiple(SCHEMA);
+  // Migrations for existing deployments: add columns that didn't exist
+  // when the table was first created. Idempotent — errors are ignored.
+  const db = getDb();
+  for (const sql of ["ALTER TABLE users ADD COLUMN wallet_address TEXT"]) {
+    try { await db.execute(sql); } catch { /* already exists */ }
+  }
   schemaReady = true;
 }
 

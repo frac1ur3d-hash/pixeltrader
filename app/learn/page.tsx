@@ -6,6 +6,7 @@ export default function LearnPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold">Learn: build your first bot, the honest way</h1>
+        <p className="mt-3"><a href="/learn/arbitrage" className="text-sky-400 font-bold">⚡ Atomic arbitrage — what it is and why most people lose at it →</a></p>
         <p className="text-zinc-400 mt-2 max-w-2xl">
           Read the lessons first. The templates below are <b className="text-zinc-200">deliberately incomplete</b> —
           they stop before any real order. If you can explain every line, you can finish them safely. If you can't,

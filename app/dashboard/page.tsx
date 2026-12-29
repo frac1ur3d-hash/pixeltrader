@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { dbGet, dbAll } from "@/lib/db";
 import { getTopCoins } from "@/lib/markets";
 import PaperPanel from "@/components/PaperPanel";
+import WalletLink from "@/components/WalletLink";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ const QUESTS = [
 export default async function Dashboard() {
   const user = await getSessionUser();
   if (!user) redirect("/login");
-  const row = await dbGet<{ xp: number; badges: string }>("SELECT xp, badges FROM users WHERE id=?", [user.id]);
+  const row = await dbGet<{ xp: number; badges: string; wallet_address: string | null }>("SELECT xp, badges, wallet_address FROM users WHERE id=?", [user.id]);
   const accounts = await dbAll<{
     id: number; name: string; start_balance: number; cash: number; mode: string; scope: string; ends_at: string | null; status: string;
   }>("SELECT * FROM paper_accounts WHERE user_id=? ORDER BY created_at DESC", [user.id]);
@@ -32,6 +33,12 @@ export default async function Dashboard() {
         <span className="text-amber-400 font-terminal">⭐ {row?.xp ?? 0} XP</span>
         {user.is_pro && <span className="bg-amber-500 text-black text-xs font-bold px-2 py-1 rounded">PRO</span>}
       </div>
+
+      <section className="rounded-xl border border-zinc-800 bg-[#0d1620] p-5">
+        <h2 className="font-bold mb-1">🔗 Web3 wallet</h2>
+        <p className="text-sm text-zinc-400 mb-3">Linking a wallet adds a second sign-in identity and unlocks wallet-aware features (badges, future NFT minting). Email/Google stays your main login. Signing a message is free and moves no funds.</p>
+        <WalletLink linked={row?.wallet_address ?? null} />
+      </section>
 
       <section className="rounded-xl border border-zinc-800 bg-[#0d1620] p-5">
         <h2 className="font-bold mb-3">🏁 Onboarding quests</h2>
