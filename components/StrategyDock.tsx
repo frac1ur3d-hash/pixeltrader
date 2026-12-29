@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { decideSignal, runBacktest, PRESETS, type StrategyConfig, type BacktestResult } from "@/lib/backtest";
+import { PRESETS, type StrategyConfig, type BacktestResult } from "@/lib/backtest";
 import { COIN_MAPPINGS } from "@/lib/exchanges";
 
 const STORAGE_KEY = "pt_strategies_v1";
@@ -28,7 +28,6 @@ export default function StrategyDock() {
   const [backtestMeta, setBacktestMeta] = useState("");
   const [accounts, setAccounts] = useState<{ id: number; name: string; mode: string }[]>([]);
   const [busy, setBusy] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const draftRef = useRef<Strategy | null>(null);
   draftRef.current = draft;
 
@@ -60,7 +59,13 @@ export default function StrategyDock() {
     fetch("/api/paper/accounts/list", { cache: "no-store" })
       .then((r) => r.json()).then((d) => setAccounts((d.accounts ?? []).map((a: { id: number; name: string; mode: string }) => ({ id: a.id, name: a.name, mode: a.mode }))))
       .catch(() => {});
-    return () => { clearInterval(timerRef.current); timerRef.current = undefined; };
+    // The bot itself runs server-side (cron). The dock only polls the
+    // server log so a running bot is visible even with this tab closed.
+    const logTimer = setInterval(() => {
+      const id = draftRef.current?.id;
+      if (id) fetchLog(id);
+    }, 20_000);
+    return () => clearInterval(logTimer);
   }, []);
 
   useEffect(() => { localStorage.setItem("pt_dock_open", open ? "1" : "0"); }, [open]);
@@ -68,21 +73,24 @@ export default function StrategyDock() {
   async function persist(list: Strategy[]) {
     setStrategies(list);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
-    const running = list.find((s) => s.id === draftRef.current?.id);
-    if (running) {
+    const current = list.find((s) => s.id === draftRef.current?.id);
+    if (current) {
       await fetch("/api/strategies", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ strategy: running, running: !!running.running, accountId: running.account_id ?? null }),
+        body: JSON.stringify({ strategy: current, running: !!current.running, accountId: current.account_id ?? null }),
       }).catch(() => {});
     }
   }
 
-  async function logLine(strategyId: string, message: string) {
-    setLog((prev) => [...prev.slice(-29), { message, created_at: new Date().toISOString() }]);
-    await fetch("/api/botlog", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ strategyId, message }),
-    }).catch(() => {});
+  // Server is the source of truth for the log — the dock reads it.
+  async function fetchLog(strategyId: string) {
+    try {
+      const r = await fetch(`/api/botlog?id=${encodeURIComponent(strategyId)}`, { cache: "no-store" });
+      if (r.ok) {
+        const d = await r.json();
+        setLog(d.log ?? []);
+      }
+    } catch { /* offline — keep last log */ }
   }
 
   function newStrategy() {
@@ -140,94 +148,28 @@ export default function StrategyDock() {
     } finally { setBusy(false); }
   }
 
-  // The live bot: poll the coin's live price, decide with the same engine
-  // the backtester uses, and paper-trade into the selected account.
-  // Runs while the dock is mounted; the server records running=true so a
-  // reload shows the status, and the log proves what it did.
-  async function tick() {
-    const cfg = draftRef.current;
-    if (!cfg?.running || !cfg.account_id) return;
-    try {
-      const r = await fetch("/api/exchanges", { cache: "no-store" });
-      if (!r.ok) { await logLine(cfg.id, "⚠ Exchange feeds unavailable — holding position."); return; }
-      const d = await r.json();
-      const coin = (d.coins ?? []).find((c: { cgId: string }) => c.cgId === cfg.coin);
-      const quote = coin?.quotes?.find((q: { id: string }) => q.id === cfg.exchange.toLowerCase().replace(" ", "-")) ?? coin?.quotes?.[0];
-      if (!quote) { await logLine(cfg.id, "⚠ No quote for this coin right now — holding."); return; }
-
-      const entry = cfg.riskEntryPrice ?? quote.price;
-      const movePct = ((quote.price - entry) / entry) * 100;
-      const tradeAmount = Number(cfg.params.amount ?? 100);
-      if (cfg.risk.stopLossPct !== "0" && movePct <= -Number(cfg.risk.stopLossPct)) {
-        await executeTrade(cfg, "sell", tradeAmount, `🛑 STOP-LOSS ${movePct.toFixed(2)}% (limit -${cfg.risk.stopLossPct}%)`);
-        return;
-      }
-      if (cfg.risk.takeProfitPct !== "0" && movePct >= Number(cfg.risk.takeProfitPct)) {
-        await executeTrade(cfg, "sell", tradeAmount, `✅ TAKE-PROFIT ${movePct.toFixed(2)}% (limit +${cfg.risk.takeProfitPct}%)`);
-        return;
-      }
-
-      // Fetch recent closes for indicator strategies.
-      let closes: number[] = [quote.price];
-      if (cfg.type === "RSI" || cfg.type === "EMA") {
-        const cr = await fetch("/api/candles?coin=" + encodeURIComponent(cfg.coin) + "&granularity=3600&limit=40").catch(() => null);
-        if (cr?.ok) {
-          const cd = await cr.json();
-          closes = (cd.candles ?? []).map((c: { c: number }) => c.c);
-        }
-      }
-      const signal = decideSignal(cfg, closes, quote.price);
-      if (signal === "HOLD") {
-        await logLine(cfg.id, `● ${cfg.type} → HOLD @ $${quote.price.toLocaleString()} ${coin.symbol} (${cfg.exchange})`);
-      } else if (signal === "BUY") {
-        await executeTrade(cfg, "buy", tradeAmount, `${cfg.type} signal @ $${quote.price.toLocaleString()}`);
-      } else {
-        await executeTrade(cfg, "sell", tradeAmount, `${cfg.type} signal @ $${quote.price.toLocaleString()}`);
-      }
-    } catch {
-      await logLine(cfg.id, "⚠ Tick failed — holding position.");
-    }
-  }
-
-  async function executeTrade(cfg: Strategy, side: "buy" | "sell", amount: number, reason: string) {
-    if (!cfg.account_id) return;
-    const r = await fetch("/api/paper/trade", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ accountId: cfg.account_id, coinId: cfg.coin, side, amountUsd: Number(amount) }),
-    });
-    const d = await r.json();
-    if (r.ok) {
-      if (side === "buy" && !cfg.riskEntryPrice) updateDraft({ riskEntryPrice: d.price });
-      await logLine(cfg.id, `${side === "buy" ? "🟢 BUY" : "🔴 SELL"} $${amount} ${cfg.coin} @ $${Number(d.price).toLocaleString()} — ${reason}`);
-    } else {
-      await logLine(cfg.id, `⚠ ${side.toUpperCase()} rejected: ${d.error ?? "trade failed"} — ${reason}`);
-    }
-  }
-
+  // Start/stop writes running=true/false to the server. The cron
+  // runner does the actual trading — this tab can close and the bot
+  // keeps going. The log below is polled from the server.
   async function startBot() {
     if (!draft) return;
     if (!accounts.length) { setResult("Create a paper account first (Paper Trading page), then start the bot."); return; }
     const running: Strategy = { ...draft, running: true, account_id: draft.account_id ?? accounts[0].id };
     setDraft(running);
-    await persist(strategies.map((s) => (s.id === running.id ? running : s)));
-    if (!strategies.find((s) => s.id === running.id)) {
-      await persist([running, ...strategies]);
-    }
-    await logLine(running.id, `▶ Bot started on ${running.exchange} · ${running.coin} · account #${running.account_id} · polling every 15s. Paper only.`);
-    if (!timerRef.current) timerRef.current = setInterval(tick, 15_000);
-    tick();
-    setResult("Bot is running. It polls live prices every 15 seconds and paper-trades only. Watch the log.");
+    const list = strategies.find((s) => s.id === running.id)
+      ? strategies.map((s) => (s.id === running.id ? running : s))
+      : [running, ...strategies];
+    await persist(list);
+    await fetchLog(running.id);
+    setResult("🟢 Bot is running server-side. It ticks every 5 minutes via cron — close this tab and it keeps going. Watch the log.");
   }
 
   async function stopBot() {
     if (!draft) return;
-    clearInterval(timerRef.current);
-    timerRef.current = undefined;
     const stopped: Strategy = { ...draft, running: false };
     setDraft(stopped);
     await persist(strategies.map((s) => (s.id === stopped.id ? stopped : s)));
-    await logLine(stopped.id, "■ Bot stopped. Position (if any) stays in your paper account — sell it manually if you want out.");
-    setResult("Bot stopped. The log keeps what it did.");
+    setResult("■ Bot stopped server-side. The log keeps what it did.");
   }
 
   const defs = draft ? PARAM_DEFS[draft.type] ?? [] : [];

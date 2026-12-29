@@ -81,6 +81,13 @@ CREATE TABLE IF NOT EXISTS strategies (
   config TEXT NOT NULL,
   running INTEGER NOT NULL DEFAULT 0,
   account_id INTEGER,
+  -- Server-side runtime state: entry price, safety orders used, last
+  -- decision, peak equity for drawdown. Persisted so a serverless
+  -- instance restart never loses a position's history.
+  state TEXT NOT NULL DEFAULT '{}',
+  -- Claimed by the cron runner so overlapping invocations can't
+  -- double-trade. NULL when free.
+  last_tick_at TEXT,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS bot_log (
@@ -100,6 +107,8 @@ export async function ensureSchema(): Promise<void> {
   for (const sql of [
     "ALTER TABLE users ADD COLUMN wallet_address TEXT",
     "ALTER TABLE strategies ADD COLUMN account_id INTEGER",
+    "ALTER TABLE strategies ADD COLUMN state TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE strategies ADD COLUMN last_tick_at TEXT",
   ]) {
     try { await db.execute(sql); } catch { /* already exists */ }
   }
@@ -117,9 +126,9 @@ export async function dbAll<T>(sql: string, args: unknown[] = []): Promise<T[]> 
   const r = await getDb().execute({ sql, args: args as never[] });
   return r.rows as unknown as T[];
 }
-export async function dbRun(sql: string, args: unknown[] = []): Promise<{ lastInsertRowid: number }> {
+export async function dbRun(sql: string, args: unknown[] = []): Promise<{ lastInsertRowid: number; rowsAffected: number }> {
   await ensureSchema();
   const r = await getDb().execute({ sql, args: args as never[] });
   // libsql returns BigInt rowids; coerce so callers can put ids in JWTs/JSON.
-  return { lastInsertRowid: Number(r.lastInsertRowid ?? 0) };
+  return { lastInsertRowid: Number(r.lastInsertRowid ?? 0), rowsAffected: Number(r.rowsAffected ?? 0) };
 }
