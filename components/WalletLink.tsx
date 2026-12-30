@@ -27,6 +27,12 @@ export default function WalletLink({ linked }: { linked: string | null }) {
       // a rebuilt message (different timestamp / origin) fails
       // verification, and Brave Wallet blocks a URI that doesn't
       // match the page domain.
+      // Defensive: never hand the wallet a message whose URI is not
+      // this page's origin (e.g. a stale cached bundle). Fail loudly
+      // instead of letting Brave reject it as a security risk.
+      if (!message.includes(`URI: ${window.location.origin}`)) {
+        return setStatus("Server returned a message for a different domain. Hard-refresh (Ctrl+Shift+R) and try again.");
+      }
       const signature = await window.ethereum.request({
         method: "personal_sign", params: [message, address],
       });
