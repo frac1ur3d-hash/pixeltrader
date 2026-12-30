@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { dbGet, dbRun } from "@/lib/db";
 import { signSession, setSessionCookie } from "@/lib/auth";
+import { verifyOAuthState } from "@/lib/oauth-state";
 
 export const dynamic = "force-dynamic";
 
@@ -9,21 +9,11 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
-  const store = await cookies();
-  const expected = store.get("oauth_state")?.value;
-  if (!code || !state || !expected || state !== expected) {
-    // Missing expected state usually means the cookie was dropped in
-    // transit (strict browser / Shields) — tell the user to retry
-    // rather than showing a cryptic rejection.
-    return NextResponse.json({
-      error: expected
-        ? "OAuth state mismatch — please try signing in again."
-        : "Sign-in state was lost (browser blocked the cookie). Disable Shields for this site, then try again.",
-    }, { status: 400 });
+  // Signed state carries its own expiry — no cookie, no replay window
+  // worth worrying about (10 min TTL, single code exchange).
+  if (!code || !verifyOAuthState(state)) {
+    return NextResponse.json({ error: "Sign-in link expired or was tampered with. Please try signing in again." }, { status: 400 });
   }
-  // One-time use: clear before exchanging the code so a replayed
-  // callback can't reuse the same state.
-  store.set("oauth_state", "", { httpOnly: true, maxAge: 0, path: "/", secure: true, sameSite: "lax" });
   const clientId = process.env.GOOGLE_CLIENT_ID!;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET!;
   const redirect = `${process.env.APP_URL ?? "http://localhost:3000"}/api/auth/google/callback`;
