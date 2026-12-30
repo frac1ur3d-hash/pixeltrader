@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyMessage } from "ethers";
 import { dbGet, dbRun } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { takeNonce, buildSiweMessage } from "@/app/api/wallet/nonce/route";
+import { takeChallenge } from "@/app/api/wallet/nonce/route";
 
 // Verify a SIWE signature and LINK the wallet to the signed-in account.
 // The wallet never replaces email/Google — it is an additional identity.
@@ -14,11 +14,11 @@ export async function POST(req: Request) {
   if (!/^0x[a-fA-F0-9]{40}$/.test(address ?? "") || !signature) {
     return NextResponse.json({ error: "Address and signature required." }, { status: 400 });
   }
-  const expectedNonce = takeNonce(address);
-  if (!expectedNonce) return NextResponse.json({ error: "Nonce expired or missing — request a new one." }, { status: 400 });
+  const message = takeChallenge(address);
+  if (!message) return NextResponse.json({ error: "Challenge expired or missing — request a new one." }, { status: 400 });
   let recovered: string;
   try {
-    recovered = verifyMessage(buildSiweMessage(address, expectedNonce), signature);
+    recovered = verifyMessage(message, signature);
   } catch {
     return NextResponse.json({ error: "Signature verification failed." }, { status: 400 });
   }

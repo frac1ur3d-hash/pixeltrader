@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 
-// SIWE nonce: single-use, short-lived. Stored in memory keyed by address;
-// in production this should be Redis, but for a link-only feature a
-// process-local store is acceptable and honest (a restart just means
-// "request a new nonce"). The nonce binds the signature to THIS site,
-// THIS session — a signature replayed elsewhere is worthless.
-const nonces = new Map<string, { nonce: string; expires: number }>();
+// SIWE challenge: single-use, short-lived, stored in memory keyed by
+// address. The SERVER builds the exact message, stores it, and returns
+// it to the client — the client signs it verbatim, and /verify checks
+// against the stored copy. This guarantees sign and verify are
+// byte-identical (no rebuilt timestamp, no APP_URL drift). Brave Wallet
+// rejects signatures whose URI field differs from the page origin, so
+// the message is built from the request origin, not an env var.
+const challenges = new Map<string, { message: string; expires: number }>();
 
 export async function POST(req: Request) {
   const { address } = await req.json().catch(() => ({}));
@@ -14,31 +16,29 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid Ethereum address." }, { status: 400 });
   }
   const nonce = randomBytes(16).toString("hex");
-  nonces.set(address.toLowerCase(), { nonce, expires: Date.now() + 5 * 60_000 });
-  return NextResponse.json({ nonce });
-}
-
-export function takeNonce(address: string): string | null {
-  const entry = nonces.get(address.toLowerCase());
-  if (!entry || entry.expires < Date.now()) {
-    nonces.delete(address.toLowerCase());
-    return null;
-  }
-  nonces.delete(address.toLowerCase()); // single-use
-  return entry.nonce;
-}
-
-export function buildSiweMessage(address: string, nonce: string): string {
-  return [
+  const origin = new URL(req.url).origin;
+  const message = [
     "PixelTrader wants you to sign in with your Ethereum account:",
     address.toLowerCase(),
     "",
     "Sign this message to link your wallet to your PixelTrader account. This does not send any funds.",
     "",
-    `URI: ${process.env.APP_URL ?? "http://localhost:3000"}`,
-    `Version: 1`,
-    `Chain ID: 1`,
+    `URI: ${origin}`,
+    "Version: 1",
+    "Chain ID: 1",
     `Nonce: ${nonce}`,
     `Issued At: ${new Date().toISOString()}`,
   ].join("\n");
+  challenges.set(address.toLowerCase(), { message, expires: Date.now() + 5 * 60_000 });
+  return NextResponse.json({ message });
+}
+
+export function takeChallenge(address: string): string | null {
+  const entry = challenges.get(address.toLowerCase());
+  if (!entry || entry.expires < Date.now()) {
+    challenges.delete(address.toLowerCase());
+    return null;
+  }
+  challenges.delete(address.toLowerCase()); // single-use
+  return entry.message;
 }

@@ -21,19 +21,12 @@ export default function WalletLink({ linked }: { linked: string | null }) {
         body: JSON.stringify({ address }),
       });
       if (!r.ok) return setStatus("Could not start linking — try again.");
-      const { nonce } = await r.json();
-      const message = [
-        "PixelTrader wants you to sign in with your Ethereum account:",
-        address.toLowerCase(),
-        "",
-        "Sign this message to link your wallet to your PixelTrader account. This does not send any funds.",
-        "",
-        `URI: ${window.location.origin}`,
-        "Version: 1",
-        "Chain ID: 1",
-        `Nonce: ${nonce}`,
-        `Issued At: ${new Date().toISOString()}`,
-      ].join("\n");
+      const { message } = await r.json();
+      if (!message) return setStatus("Could not start linking — try again.");
+      // Sign the server-issued message verbatim. Do not rebuild it —
+      // a rebuilt message (different timestamp / origin) fails
+      // verification, and Brave Wallet blocks a URI that doesn't
+      // match the page domain.
       const signature = await window.ethereum.request({
         method: "personal_sign", params: [message, address],
       });
