@@ -47,6 +47,10 @@ export async function setSessionCookie(token: string) {
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
     httpOnly: true,
+    // Secure so strict browsers (Brave Shields) keep it on HTTPS
+    // round-trips; Lax so it survives the top-level redirect from
+    // Google's callback.
+    secure: true,
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60 * 24 * 30,

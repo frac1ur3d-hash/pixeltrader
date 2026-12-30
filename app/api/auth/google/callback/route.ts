@@ -10,9 +10,20 @@ export async function GET(req: Request) {
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const store = await cookies();
-  if (!code || state !== store.get("oauth_state")?.value) {
-    return NextResponse.json({ error: "Bad OAuth state." }, { status: 400 });
+  const expected = store.get("oauth_state")?.value;
+  if (!code || !state || !expected || state !== expected) {
+    // Missing expected state usually means the cookie was dropped in
+    // transit (strict browser / Shields) — tell the user to retry
+    // rather than showing a cryptic rejection.
+    return NextResponse.json({
+      error: expected
+        ? "OAuth state mismatch — please try signing in again."
+        : "Sign-in state was lost (browser blocked the cookie). Disable Shields for this site, then try again.",
+    }, { status: 400 });
   }
+  // One-time use: clear before exchanging the code so a replayed
+  // callback can't reuse the same state.
+  store.set("oauth_state", "", { httpOnly: true, maxAge: 0, path: "/", secure: true, sameSite: "lax" });
   const clientId = process.env.GOOGLE_CLIENT_ID!;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET!;
   const redirect = `${process.env.APP_URL ?? "http://localhost:3000"}/api/auth/google/callback`;
